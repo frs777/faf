@@ -19,7 +19,7 @@ const FRAMEWORKS = [
   {
     name      : 'jest',
     detect    : (dir) => hasPackageDep(dir, 'jest') || hasFile(dir, 'jest.config.js') || hasFile(dir, 'jest.config.ts'),
-    command   : (dir, opts) => buildNodeCmd('jest', opts, [
+    command   : (dir, opts) => buildNodeCmd(dir, 'jest', opts, [
       '--no-coverage',
       opts.file ? `"${opts.file}"` : '',
       opts.testName ? `--testNamePattern="${opts.testName}"` : '',
@@ -30,7 +30,7 @@ const FRAMEWORKS = [
   {
     name      : 'vitest',
     detect    : (dir) => hasPackageDep(dir, 'vitest') || hasFile(dir, 'vitest.config.js') || hasFile(dir, 'vitest.config.ts'),
-    command   : (dir, opts) => buildNodeCmd('vitest', opts, [
+    command   : (dir, opts) => buildNodeCmd(dir, 'vitest', opts, [
       'run',
       '--reporter=verbose',
       opts.file ? `"${opts.file}"` : '',
@@ -41,7 +41,7 @@ const FRAMEWORKS = [
   {
     name      : 'mocha',
     detect    : (dir) => hasPackageDep(dir, 'mocha') || hasFile(dir, '.mocharc.js') || hasFile(dir, '.mocharc.yml'),
-    command   : (dir, opts) => buildNodeCmd('mocha', opts, [
+    command   : (dir, opts) => buildNodeCmd(dir, 'mocha', opts, [
       opts.file ? `"${opts.file}"` : '',
       '--reporter spec',
     ]),
@@ -126,10 +126,12 @@ function hasFilePattern(dir, pattern) {
   } catch { return false; }
 }
 
-function buildNodeCmd(bin, opts, args) {
-  // Use npx if the binary isn't globally installed
-  const cmd = `npx --no ${bin}`;
-  return [cmd, ...args.filter(Boolean)].join(' ');
+function buildNodeCmd(dir, bin, opts, args) {
+  // Prefer the project's installed binary; never invoke npx because it may
+  // attempt network access or parse test flags as npm configuration.
+  const localBin = path.join(dir, 'node_modules', '.bin', bin);
+  const executable = fs.existsSync(localBin) ? `\"${localBin}\"` : bin;
+  return [executable, ...args.filter(Boolean)].join(' ');
 }
 
 // ─────────────────────────────────────────────

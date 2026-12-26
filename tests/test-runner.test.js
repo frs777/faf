@@ -135,6 +135,13 @@ describe('FRAMEWORKS registry', () => {
       expect(typeof fw.name).toBe('string');
     });
   });
+
+  test('uses the project-local Jest executable without npx', () => {
+    const projectDir = path.join(__dirname, '..');
+    const command = FRAMEWORKS.find(fw => fw.name === 'jest').command(projectDir, {});
+    expect(command).toContain(path.join(projectDir, 'node_modules', '.bin', 'jest'));
+    expect(command).not.toContain('npx');
+  });
 });
 
 // ─────────────────────────────────────────────
