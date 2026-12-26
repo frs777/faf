@@ -7,6 +7,7 @@
 
 const mockPage = {
   goto            : jest.fn().mockResolvedValue(undefined),
+  url             : jest.fn().mockReturnValue('about:blank'),
   waitForTimeout  : jest.fn().mockResolvedValue(undefined),
   waitForSelector : jest.fn().mockResolvedValue({}),
   evaluate        : jest.fn(),
@@ -23,15 +24,22 @@ const mockContext = {
   close    : jest.fn().mockResolvedValue(undefined),
 };
 
+const mockConnectedBrowser = {
+  contexts: jest.fn().mockReturnValue([mockContext]),
+  close: jest.fn().mockResolvedValue(undefined),
+};
+
 jest.mock('playwright', () => ({
   chromium: {
     launchPersistentContext: jest.fn().mockResolvedValue(mockContext),
+    connectOverCDP: jest.fn().mockResolvedValue(mockConnectedBrowser),
   },
 }));
 
 jest.mock('../src/config', () => ({
   DEEPSEEK_URL     : 'https://chat.deepseek.com',
   SESSION_DIR      : '/tmp/dsa-test-session',
+  CDP_ENDPOINT     : '',
   HEADLESS         : false,
   MODEL            : 'deepseek',
   RESPONSE_TIMEOUT : 5000,
@@ -89,10 +97,13 @@ beforeEach(() => {
 
   // Restore playwright mock after reset
   const { chromium } = require('playwright');
+  require('../src/config').CDP_ENDPOINT = '';
   chromium.launchPersistentContext.mockResolvedValue(mockContext);
+  chromium.connectOverCDP.mockResolvedValue(mockConnectedBrowser);
 
   // Restore page mocks
   mockPage.goto.mockResolvedValue(undefined);
+  mockPage.url.mockReturnValue('about:blank');
   mockPage.waitForTimeout.mockResolvedValue(undefined);
   mockPage.waitForSelector.mockResolvedValue({});
   mockPage.addInitScript.mockResolvedValue(undefined);
@@ -102,6 +113,8 @@ beforeEach(() => {
   mockContext.pages.mockReturnValue([mockPage]);
   mockContext.newPage.mockResolvedValue(mockPage);
   mockContext.close.mockResolvedValue(undefined);
+  mockConnectedBrowser.contexts.mockReturnValue([mockContext]);
+  mockConnectedBrowser.close.mockResolvedValue(undefined);
   
   // Restore adapter mocks
   mockAdapter.sendMessage.mockResolvedValue(undefined);
@@ -138,6 +151,24 @@ describe('launch()', () => {
         viewport : expect.objectContaining({ width: 1280, height: 900 }),
       })
     );
+  });
+
+  test('connects to the configured CDP browser and reuses its existing model tab', async () => {
+    const { chromium } = require('playwright');
+    const config = require('../src/config');
+    config.CDP_ENDPOINT = 'http://127.0.0.1:9223';
+    mockPage.url = jest.fn().mockReturnValue('https://chat.deepseek.com/');
+    const browser = new DeepSeekBrowser();
+
+    await browser.launch();
+
+    expect(chromium.connectOverCDP).toHaveBeenCalledWith('http://127.0.0.1:9223');
+    expect(browser.context).toBe(mockContext);
+    expect(browser.page).toBe(mockPage);
+    expect(mockPage.goto).not.toHaveBeenCalled();
+    expect(chromium.launchPersistentContext).not.toHaveBeenCalled();
+    config.CDP_ENDPOINT = '';
+    mockPage.url.mockReturnValue('about:blank');
   });
 
   test('navigates to model URL after launch', async () => {
@@ -181,6 +212,17 @@ describe('close()', () => {
     const browser = makeBrowser();
     await browser.close();
     expect(mockContext.close).toHaveBeenCalled();
+  });
+
+  test('disconnects from an attached browser without closing its context', async () => {
+    const browser = makeBrowser();
+    browser.browser = mockConnectedBrowser;
+    browser._connectedOverCDP = true;
+
+    await browser.close();
+
+    expect(mockConnectedBrowser.close).toHaveBeenCalled();
+    expect(mockContext.close).not.toHaveBeenCalled();
   });
 
   test('is idempotent — second call does not throw', async () => {

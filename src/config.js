@@ -26,6 +26,7 @@ const DEFAULTS = {
   // Agent behaviour
   WORKING_DIR        : process.cwd(),
   SESSION_DIR        : path.join(os.homedir(), '.deepseek-agent', 'session'),
+  CDP_ENDPOINT       : process.env.FORGE_CDP_ENDPOINT || '',
   STRICT_SANDBOX     : false,
   MAX_OUTPUT_LENGTH  : 8_000,
 

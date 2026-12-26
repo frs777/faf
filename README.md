@@ -60,6 +60,20 @@ fa "add TypeScript to this project"
 
 ---
 
+## Use an Existing Chromium Session (CDP)
+
+Forge Agent can attach to an already-running Chromium/Chrome instance so it reuses the open tab and its existing login session instead of launching a separate browser profile.
+
+Start Chromium with remote debugging enabled (bind it to localhost), sign in to the target AI website, then launch Forge with the endpoint:
+
+```bash
+FORGE_CDP_ENDPOINT=http://127.0.0.1:9223 forge-agent --interactive
+```
+
+When attached, Forge prefers an existing tab for the configured model and does not navigate away if that tab is already on the model site. Exiting Forge disconnects Playwright but leaves the user's browser running. The CDP endpoint grants broad control over the browser and its logged-in data; only use a trusted local process and keep the endpoint bound to `127.0.0.1`.
+
+---
+
 ## Features
 
 | Feature | Description |

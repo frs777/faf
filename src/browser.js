@@ -16,6 +16,8 @@ const { runHealthCheckWithReAuth } = require('./health');
 class DeepSeekBrowser {
   constructor() {
     this.context  = null;
+    this.browser  = null;
+    this._connectedOverCDP = false;
     this.page     = null;
     this._closed  = false;
     this.adapter  = null;
@@ -24,31 +26,44 @@ class DeepSeekBrowser {
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
   async launch() {
-    logger.info(`Launching browser for ${config.MODEL} with persistent session...`);
+    logger.info(config.CDP_ENDPOINT
+      ? `Attaching to existing browser for ${config.MODEL}...`
+      : `Launching browser for ${config.MODEL} with persistent session...`);
 
-    const sessionDir = path.resolve(config.SESSION_DIR);
+    if (config.CDP_ENDPOINT) {
+      logger.info(`Connecting to existing browser through CDP at ${config.CDP_ENDPOINT}...`);
+      this.browser = await chromium.connectOverCDP(config.CDP_ENDPOINT);
+      this._connectedOverCDP = true;
+      this.context = this.browser.contexts()[0];
+      if (!this.context) throw new Error('CDP browser has no available browser context');
+    } else {
+      const sessionDir = path.resolve(config.SESSION_DIR);
+      this.context = await chromium.launchPersistentContext(sessionDir, {
+        headless      : config.HEADLESS,
+        viewport      : { width: 1280, height: 900 },
+        userAgent     : [
+          'Mozilla/5.0 (X11; Linux x86_64)',
+          'AppleWebKit/537.36 (KHTML, like Gecko)',
+          'Chrome/124.0.0.0 Safari/537.36',
+        ].join(' '),
+        args: [
+          '--disable-blink-features=AutomationControlled',
+          '--no-first-run',
+          '--disable-default-apps',
+          '--no-sandbox',
+          '--disable-setuid-sandbox',
+        ],
+        ignoreDefaultArgs: ['--enable-automation'],
+      });
+    }
 
-    this.context = await chromium.launchPersistentContext(sessionDir, {
-      headless      : config.HEADLESS,
-      viewport      : { width: 1280, height: 900 },
-      userAgent     : [
-        'Mozilla/5.0 (X11; Linux x86_64)',
-        'AppleWebKit/537.36 (KHTML, like Gecko)',
-        'Chrome/124.0.0.0 Safari/537.36',
-      ].join(' '),
-      args: [
-        '--disable-blink-features=AutomationControlled',
-        '--no-first-run',
-        '--disable-default-apps',
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-      ],
-      ignoreDefaultArgs: ['--enable-automation'],
-    });
-
-    // Grab existing page or open a new one
-    const pages   = this.context.pages();
-    this.page     = pages.length > 0 ? pages[0] : await this.context.newPage();
+    // Prefer an already-open tab for the configured model.
+    const modelUrl = getModelUrl(config.MODEL);
+    const pages = this.context.pages();
+    this.page = pages.find(page => {
+      try { return new URL(page.url()).origin === new URL(modelUrl).origin; }
+      catch { return false; }
+    }) || (pages.length > 0 ? pages[0] : await this.context.newPage());
 
     // Mask automation signals
     await this.page.addInitScript(() => {
@@ -58,7 +73,10 @@ class DeepSeekBrowser {
     // Initialize model adapter
     this.adapter = getAdapter(config.MODEL, this.page, config);
 
-    await this._navigate(getModelUrl(config.MODEL));
+    const currentUrl = this.page.url();
+    let alreadyOnModel = false;
+    try { alreadyOnModel = new URL(currentUrl).origin === new URL(modelUrl).origin; } catch {}
+    if (!alreadyOnModel) await this._navigate(modelUrl);
 
     // Run full session health check — handles login re-auth automatically
     await runHealthCheckWithReAuth(this.page, this.adapter, config, async () => {
@@ -72,7 +90,10 @@ class DeepSeekBrowser {
   async close() {
     if (this._closed) return;
     this._closed = true;
-    try { await this.context?.close(); } catch {}
+    try {
+      if (this._connectedOverCDP) await this.browser?.close(); // Disconnect Playwright; keep the user's browser running.
+      else await this.context?.close();
+    } catch {}
   }
 
   // ── Navigation ─────────────────────────────────────────────────────────────

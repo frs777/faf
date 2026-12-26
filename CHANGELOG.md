@@ -11,6 +11,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
 ### Fixed
 - Test runner now prefers project-local Jest/Vitest/Mocha executables and does not invoke `npx`, avoiding npm flag parsing errors and unintended network access during offline test runs.
 - Release verification checks that `package.json` uses a valid semantic version and that both package-lock version fields match it, rather than asserting an obsolete patch version.
+- Browser controller can attach to an existing Chromium/Chrome instance through `FORGE_CDP_ENDPOINT`, reuse its model tab and login, and disconnect without closing the user's browser.
 
 ## [2.0.0] — 50-Day Journey Complete
 
